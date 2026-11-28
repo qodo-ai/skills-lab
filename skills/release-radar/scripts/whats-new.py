@@ -247,8 +247,9 @@ def mark_seen() -> int:
         return 1
     state = load_state()
     STATE_DIR.mkdir(parents=True, exist_ok=True)
-    if STATE_FILE.exists():
-        PREVIOUS_FILE.write_text(STATE_FILE.read_text())
+    # Back up what we're about to change. On the first mark there is no state yet, so the
+    # backup records that ("{}"), and --undo-seen then returns to a first run.
+    PREVIOUS_FILE.write_text(STATE_FILE.read_text() if STATE_FILE.exists() else "{}\n")
     sources = {name: (d.isoformat() if d else None) for name, d in source_dates(state).items()}
     kept = []
     for name in SOURCES:
@@ -277,9 +278,14 @@ def undo_seen() -> int:
     if not PREVIOUS_FILE.exists():
         print("ERROR: nothing to undo: no state from before the last --mark-seen", file=sys.stderr)
         return 1
-    STATE_FILE.write_text(PREVIOUS_FILE.read_text())
+    previous = PREVIOUS_FILE.read_text()
+    if load_state(PREVIOUS_FILE):
+        STATE_FILE.write_text(previous)
+        print(f"Restored the state from before the last --mark-seen ({STATE_FILE})")
+    else:
+        STATE_FILE.unlink(missing_ok=True)
+        print("Undid the first --mark-seen: the next brief is a first run again")
     PREVIOUS_FILE.unlink()
-    print(f"Restored the state from before the last --mark-seen ({STATE_FILE})")
     return 0
 
 
