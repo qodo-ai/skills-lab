@@ -19,6 +19,17 @@ Native features keep replacing custom tooling. A skill that watched a pull reque
 
 Try: "what's new in Claude Code?", or "which of my skills does Claude do natively now?"
 
+### evidence-first
+
+Agents write code that compiles and tests that pass. Neither proves the change is right. These skills ask for the evidence.
+
+| Skill | What it does |
+| --- | --- |
+| [evidence-check](skills/evidence-check/SKILL.md) | Reviews the lines a change adds for claims without proof: casts and assertions, `any`, ignore pragmas, swallowed errors, empty fallbacks that hide missing data, mocks with no spec, skipped tests and tests with no assertions, placeholders, and comments that repeat the code. Keeps only the claims nothing nearby backs, judged against your repo's own rules. Changes nothing. |
+| [prove-tests](skills/prove-tests/SKILL.md) | Runs the change's new tests against the code before the change and after it, in throwaway worktrees. A test that passes both ways would have let the bug through. Reports which tests prove the change, which don't, and which are broken. Never touches your working tree. |
+
+Try: "check what the agent wrote for slop", or "do these tests prove the fix?"
+
 ## Install
 
 **Claude Code** (updates through the plugin marketplace):
@@ -26,6 +37,7 @@ Try: "what's new in Claude Code?", or "which of my skills does Claude do nativel
 ```
 /plugin marketplace add qodo-ai/skills-lab
 /plugin install stay-current@qodo-skills-lab
+/plugin install evidence-first@qodo-skills-lab
 ```
 
 **Any agent**, with [skills.sh](https://skills.sh) (asks which agents to install into):
