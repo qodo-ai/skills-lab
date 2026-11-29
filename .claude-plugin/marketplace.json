@@ -15,10 +15,30 @@
       "source": "./",
       "strict": false,
       "license": "MIT",
-      "keywords": ["changelog", "skills", "audit"],
+      "keywords": [
+        "changelog",
+        "skills",
+        "audit"
+      ],
       "skills": [
         "./skills/release-radar",
         "./skills/native-overlap-audit"
+      ]
+    },
+    {
+      "name": "evidence-first",
+      "description": "Hold AI-written changes to evidence: find claims a change makes without proof, and prove its tests fail without it.",
+      "source": "./",
+      "strict": false,
+      "license": "MIT",
+      "keywords": [
+        "review",
+        "tests",
+        "evidence"
+      ],
+      "skills": [
+        "./skills/evidence-check",
+        "./skills/prove-tests"
       ]
     }
   ]
