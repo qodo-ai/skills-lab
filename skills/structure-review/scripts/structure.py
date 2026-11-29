@@ -47,9 +47,33 @@ LAYER_WORDS = [
 ]
 # Folders whose children are the real packages (monorepos, moduliths).
 CONTAINERS = {"modules", "packages", "apps", "services", "libs", "plugins", "crates", "components"}
-JS_IMPORT = re.compile(r"""(?:^|[\s;])(?:import\s[^'"]*?from\s*|import\s*|export\s[^'"]*?from\s*|require\(\s*|import\(\s*)['"]([^'"]+)['"]""")
+JS_IMPORT = re.compile(r"""(?:^|[\s;])(?:import\s[^'";]*?from\s*|import\s*|export\s[^'";]*?from\s*|require\(\s*|import\(\s*)['"]([^'"]+)['"]""")
 CONST_PY = re.compile(r"^([A-Z][A-Z0-9_]{2,})\s*(?::[^=]+)?=\s*(.+)$")
 CONST_JS = re.compile(r"^export\s+const\s+([A-Z][A-Z0-9_]{2,})\s*(?::[^=]+)?=\s*(.+?);?\s*$")
+
+
+def strip_jsonc(text: str) -> str:
+    """tsconfig.json allows comments and trailing commas. Remove them without touching strings
+    (a path like "http://x" or "src/*" inside quotes stays intact)."""
+    out, i, n = [], 0, len(text)
+    while i < n:
+        c = text[i]
+        if c == '"':
+            j = i + 1
+            while j < n and text[j] != '"':
+                j += 2 if text[j] == "\\" else 1
+            out.append(text[i:j + 1])
+            i = j + 1
+        elif text.startswith("//", i):
+            i = text.find("\n", i)
+            i = n if i == -1 else i
+        elif text.startswith("/*", i):
+            i = text.find("*/", i + 2)
+            i = n if i == -1 else i + 2
+        else:
+            out.append(c)
+            i += 1
+    return re.sub(r",(\s*[}\]])", r"\1", "".join(out))
 
 
 class Repo:
@@ -73,8 +97,7 @@ class Repo:
             path = self.root / name
             if not path.is_file():
                 continue
-            text = re.sub(r"//.*|/\*.*?\*/", "", path.read_text(errors="replace"), flags=re.S)
-            text = re.sub(r",(\s*[}\]])", r"\1", text)
+            text = strip_jsonc(path.read_text(errors="replace"))
             try:
                 options = json.loads(text).get("compilerOptions", {})
             except ValueError:
@@ -144,10 +167,21 @@ def imports_of(repo: Repo, path: Path, text: str | None = None) -> list[dict]:
                        for inner in ast.walk(fn) if isinstance(inner, (ast.Import, ast.ImportFrom))}
         for node in ast.walk(tree):
             if isinstance(node, ast.ImportFrom):
-                target = repo.resolve_py(path, node.module or "", node.level)
-                if target:
-                    out.append({"target": target, "line": node.lineno, "names": [a.name for a in node.names],
-                                "spec": "." * node.level + (node.module or ""), "local": node.lineno in local_lines})
+                base_spec = "." * node.level + (node.module or "")
+                package_target = repo.resolve_py(path, node.module or "", node.level)
+                plain_names = []
+                for alias in node.names:
+                    # `from pkg import foo` may import the submodule pkg/foo.py rather than a name in pkg.
+                    sub = repo.resolve_py(path, ".".join(filter(None, [node.module, alias.name])), node.level) \
+                        if alias.name != "*" else None
+                    if sub and sub != package_target:
+                        out.append({"target": sub, "line": node.lineno, "names": [], "local": node.lineno in local_lines,
+                                    "spec": f"{base_spec}{'' if base_spec.endswith('.') else '.'}{alias.name}"})
+                    else:
+                        plain_names.append(alias.name)
+                if package_target and plain_names:
+                    out.append({"target": package_target, "line": node.lineno, "names": plain_names,
+                                "spec": base_spec, "local": node.lineno in local_lines})
             elif isinstance(node, ast.Import):
                 for alias in node.names:
                     target = repo.resolve_py(path, alias.name, 0)
@@ -155,15 +189,16 @@ def imports_of(repo: Repo, path: Path, text: str | None = None) -> list[dict]:
                         out.append({"target": target, "line": node.lineno, "names": [], "spec": alias.name,
                                     "local": node.lineno in local_lines})
     else:
-        for number, line in enumerate(text.splitlines(), 1):
-            if line.lstrip().startswith(("//", "*")):
-                continue
-            for spec in JS_IMPORT.findall(line):
-                target = repo.resolve_js(path, spec)
-                if target:
-                    names = re.findall(r"\b(\w+)\b", line.split("from")[0]) if "from" in line else []
-                    out.append({"target": target, "line": number, "names": names, "spec": spec,
-                                "local": "import(" in line})
+        code = re.sub(r"(?m)^\s*//.*$", "", text)
+        code = re.sub(r"/\*.*?\*/", lambda m: "\n" * m.group(0).count("\n"), code, flags=re.S)
+        for match in JS_IMPORT.finditer(code):
+            spec = match.group(1)
+            target = repo.resolve_js(path, spec)
+            if target:
+                head = match.group(0)
+                names = re.findall(r"\b(\w+)\b", head.split("from")[0]) if "from" in head else []
+                out.append({"target": target, "line": code.count("\n", 0, match.start(1)) + 1, "names": names,
+                            "spec": spec, "local": "import(" in head})
     return out
 
 
@@ -282,10 +317,24 @@ def cycle_detail(component: list[str], edge_examples: dict[tuple[str, str], list
             "thinnest_edges": [e for e in thinnest if e["sites"] <= 2]}
 
 
+def merge_base(root: Path, base: str) -> str:
+    """The commit the change grew from. Both the changed-file list and old file contents use it,
+    so a base branch that moved on doesn't skew which imports count as new."""
+    result = subprocess.run(["git", "-C", str(root), "merge-base", base, "HEAD"], capture_output=True, text=True)
+    return result.stdout.strip() or base
+
+
 def changed_files(root: Path, base: str) -> set[Path]:
     run = lambda *args: subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True).stdout.split()
-    names = set(run("diff", "--name-only", f"{base}...HEAD")) | set(run("diff", "--name-only")) | set(run("diff", "--name-only", "--cached"))
+    names = set(run("diff", "--name-only", base, "HEAD")) | set(run("diff", "--name-only")) | set(run("diff", "--name-only", "--cached"))
     return {(root / n).resolve() for n in names}
+
+
+def files_at(root: Path, base: str) -> set[Path]:
+    """Every file path in the repo at the base commit, from one git call."""
+    out = subprocess.run(["git", "-C", str(root), "ls-tree", "-r", "--name-only", base],
+                         capture_output=True, text=True).stdout.splitlines()
+    return {(root / name).resolve() for name in out}
 
 
 def base_text(root: Path, base: str, path: Path) -> str | None:
@@ -318,7 +367,10 @@ def main() -> int:
     file_imports: dict[Path, list[dict]] = {}
     file_base: dict[Path, set | None] = {}
     hidden, inner_wrong_way = [], []
+    if args.base:
+        args.base = merge_base(root, args.base)
     changed = changed_files(root, args.base) if args.base else None
+    base_files = files_at(root, args.base) if args.base else set()
 
     edges: dict[str, set[str]] = defaultdict(set)
     edge_examples: dict[tuple[str, str], list[str]] = defaultdict(list)
@@ -350,7 +402,11 @@ def main() -> int:
             edges[src_pkg].add(dst_pkg)
             where = f"{repo.rel(path)}:{imp['line']}"
             edge_examples[(src_pkg, dst_pkg)].append(where)
-            is_new = base_targets is not None and (imp["target"], tuple(imp["names"])) not in base_targets
+            # An edge is new only if this file didn't import that target before (renaming an imported
+            # name doesn't add a dependency), or if the target file itself didn't exist at the base.
+            is_new = bool(args.base) and (
+                imp["target"] not in base_files
+                or (base_targets is not None and imp["target"] not in {t for t, _ in base_targets}))
             edge_new[(src_pkg, dst_pkg)].add(is_new)
             if changed is not None and path.resolve() not in changed:
                 continue

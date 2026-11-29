@@ -34,7 +34,7 @@ CLAUDE_CODE_KEYS = {
 NAME_RE = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 RESERVED = ("claude", "anthropic")
 # $1, $2 ... are replaced with skill arguments by Claude Code. Not ${VAR}, $ARGUMENTS or "$5/month".
-POSITIONAL_RE = re.compile(r"(?<![\w\\$])\$[0-9]\b(?![./,]\d)")
+POSITIONAL_RE = re.compile(r"(?<![\w\\$])\$[0-9]\b(?!/|[.,]\d)")
 SKILL_DIR_RE = re.compile(r"\$\{CLAUDE_SKILL_DIR\}/([\w./-]+)")
 LINK_RE = re.compile(r"\]\((?!https?:|#|mailto:)([^)#\s]+)")
 SCRIPT_SUFFIXES = (".sh", ".bash", ".py", ".js", ".mjs", ".ts", ".rb")
@@ -59,7 +59,15 @@ def yaml_fields(block: str) -> dict[str, str]:
             joiner = "\n" if value[0] == "|" else " "
             fields[key] = joiner.join(body).strip()
         else:
-            fields[key] = value.strip("\"'")
+            # A plain scalar may continue on indented lines, or start on the next line
+            # (`description:` then the text). Nested maps (`metadata:` with `key: value` lines) stay as they are.
+            more = []
+            while i < len(lines) and lines[i][:1] in (" ", "\t") and lines[i].strip():
+                if not value and not more and re.match(r"^\s+[\w-]+:(\s|$)", lines[i]):
+                    break
+                more.append(lines[i].strip())
+                i += 1
+            fields[key] = " ".join([value, *more]).strip().strip("\"'")
     return fields
 
 

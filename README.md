@@ -70,7 +70,7 @@ Update with `npx skills update -g`. The stay-current skills also tell you when G
 
 ## Requirements
 
-`python3`, `bash` and `git`, plus network access to GitHub and `code.claude.com` for the stay-current skills. skill-lint's trial run uses the `claude` CLI. No API keys.
+`python3`, `bash`, `git` and `curl`, plus network access to GitHub and `code.claude.com` for the stay-current skills. skill-lint's trial run uses the `claude` CLI. No API keys.
 
 ## Contributing
 

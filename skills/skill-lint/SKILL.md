@@ -33,7 +33,7 @@ A skill that reads well can still fail on its first real run. Its own script can
    - **State survives updates.** State written inside the skill folder disappears when a plugin updates. It belongs under `~/.claude/<skill>/`.
    - **Steps are checkable.** Each step should say what done looks like, such as an exit code, an output or a file, so the model can tell when a step failed.
 
-3. **Trial run.** Offer this. It takes a few minutes of the user's Claude usage. Run `${CLAUDE_SKILL_DIR}/scripts/trial.sh <skill-folder> "<a realistic task>" [project-folder]`. Pick the task a real user would type, and run it in a folder where the skill has real work to do. The script copies the skill into a throwaway plugin, runs it headless with only the skill call pre-approved, and prints the path of a report that ends in a "SKILL FRICTION" section. Read the whole report.
+3. **Trial run.** Offer this. It takes a few minutes of the user's Claude usage. Run `${CLAUDE_SKILL_DIR}/scripts/trial.sh <skill-folder> "<a realistic task>" [project-folder]`. Pick the task a real user would type, and run it in a folder where the skill has real work to do. The script copies the skill into a throwaway plugin and runs it headless in a throwaway copy of the project (a git worktree of HEAD, so uncommitted changes aren't included), with only the skill call pre-approved. It prints the path of a report that ends in a "SKILL FRICTION" section, and exits 1 if the session failed. Read the whole report.
 
 4. **Sort the friction.** Not everything a trial reports is a skill bug. Classify each item:
    - **Skill bug**: wrong or missing instructions, a script that fails, a needed tool not in `allowed-tools`, an ambiguous step. Fix these.

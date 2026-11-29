@@ -32,7 +32,7 @@ KINDS = {
 }
 NOT_A_COMMAND = re.compile(r"^(echo|printf|export|cd|if|then|else|fi|for|do|done|set|source|\.|\w+=|#)\b|^[A-Z_][A-Z0-9_]*=")
 WRITES = re.compile(r"(--fix\b|--write\b|\s-w\b|--apply\b|ruff format(?!.*--check)|black(?!.*--check)|"
-                    r"prettier(?!.*--check)(?=.*--write)|gofmt -w|cargo fmt(?!.*--check)|isort(?!.*--check))")
+                    r"prettier(?!.*--check)(?=.*--write)|gofmt -w|go fmt\b|cargo fmt(?!.*--check)|isort(?!.*--check))")
 # Script names that set things up or open a UI rather than check anything.
 NOT_A_CHECK = re.compile(r"(^|:)(setup|ui|watch|dev|serve|start|open|postinstall|preinstall|prepare|install)$|^(post|pre)install$"
                          r"|(^|:)(deploy|publish|release)\b")
@@ -44,7 +44,7 @@ TOOL_KINDS = {
     "ruff": "lint", "eslint": "lint", "flake8": "lint", "pylint": "lint", "shellcheck": "lint", "stylelint": "lint",
     "biome": "lint", "golangci-lint": "lint", "mypy": "typecheck", "pyright": "typecheck", "tsc": "typecheck",
     "pytest": "test", "jest": "test", "vitest": "test", "mocha": "test", "tox": "test", "nox": "test",
-    "pre-commit": "lint",
+    "pre-commit": "lint", "py_compile": "check", "compileall": "check",
 }
 VALUE_FLAGS = {"--group", "--with", "--python", "-p", "--project", "--directory", "--extra", "--package",
                "--only-group", "--env-file", "-C", "--cwd", "--filter", "-F", "-w", "--workspace"}
@@ -97,6 +97,12 @@ def ci_kind(command: str) -> str | None:
     return None
 
 
+def runs_in(command: str, ci_text: str) -> bool:
+    """Whether CI runs this exact command, not a longer one that starts the same way
+    (`npm run test` is not run by `npm run test:e2e`)."""
+    return bool(re.search(rf"(^|[\s;&|(]){re.escape(command)}(?=$|[\s;&|)])", ci_text, re.M))
+
+
 def kind_of(text: str) -> str | None:
     for kind, pattern in KINDS.items():
         if re.search(pattern, text, re.I):
@@ -110,7 +116,15 @@ def rel(repo: Path, path: Path) -> str:
 
 def ci_commands(repo: Path) -> list[dict]:
     """`run:` / `script:` lines from CI configs, one entry per command line."""
-    files = list((repo / ".github" / "workflows").glob("*.y*ml")) + [
+    workflows = list((repo / ".github" / "workflows").glob("*.y*ml"))
+    # Local composite actions (`uses: ./.github/actions/x`) run their own steps; read those too.
+    actions = set()
+    for wf in workflows:
+        for ref in re.findall(r"uses:\s*['\"]?(\./[^\s'\"@]+)", wf.read_text(errors="replace")):
+            for name in ("action.yml", "action.yaml"):
+                if (repo / ref / name).is_file():
+                    actions.add(repo / ref / name)
+    files = workflows + sorted(actions) + [
         p for p in (repo / ".gitlab-ci.yml", repo / "bitbucket-pipelines.yml", repo / ".circleci" / "config.yml") if p.is_file()]
     out = []
     for path in files:
@@ -311,8 +325,9 @@ def main() -> int:
             continue
         seen.add(c["command"])
         name = c["command"].split()[-1] if c["command"].split()[0] in ("make", "just") else None
-        c["in_ci"] = bool(c.get("from_ci")) or c["command"] in ci_text or bool(name and re.search(rf"\b(make|just) {re.escape(name)}\b", ci_text)) \
-            or bool(c.get("runs") and c["runs"] in ci_text)
+        c["in_ci"] = bool(c.get("from_ci")) or runs_in(c["command"], ci_text) \
+            or bool(name and re.search(rf"\b(make|just) {re.escape(name)}(?![\w:.-])", ci_text)) \
+            or bool(c.get("runs") and runs_in(c["runs"], ci_text))
         c["writes"] = bool(WRITES.search(c["command"] + " " + c.get("runs", "")))
         checks.append(c)
     order = ["format", "lint", "typecheck", "check", "test", "build"]
