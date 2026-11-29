@@ -32,8 +32,8 @@ Skills that are part of the Qodo product go to [qodo-skills](https://github.com/
 ## Before you open a PR
 
 ```bash
-python3 scripts/validate.py                                   # frontmatter, placeholders, links, marketplace
-python3 skills/skill-lint/scripts/lint.py skills              # portability and best-practice checks
+python3 scripts/validate.py                                   # frontmatter, links, marketplace
+python3 skills/skill-lint/scripts/lint.py skills              # $1/$2 placeholders, portability, best practices
 claude plugin validate .                                      # Claude Code's own manifest check
 skills/skill-lint/scripts/trial.sh skills/<name> "<task>"     # a real run, with a friction report
 ```
