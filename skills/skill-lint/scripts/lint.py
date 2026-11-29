@@ -34,9 +34,10 @@ CLAUDE_CODE_KEYS = {
 NAME_RE = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 RESERVED = ("claude", "anthropic")
 # $1, $2 ... are replaced with skill arguments by Claude Code. Not ${VAR}, $ARGUMENTS or "$5/month".
-# Prices are the one common legitimate use: a money unit after a slash, decimals or thousands.
-# Anything else ($1/src, $2 alone) is a placeholder Claude Code will replace.
-POSITIONAL_RE = re.compile(r"(?<![\w\\$])\$[0-9]\b(?![.,]\d|/(?:mo|month|yr|year|user|seat|hour|hr|day|week|GB|TB|M|k|run|call|request)s?\b)")
+# Claude Code replaces $1, $2 ... wherever they appear, so the check errs toward flagging: a price flagged
+# by mistake is visible and harmless, a path like `cd $1/user/src` missed is a silent bug. Only decimals,
+# thousands and a few money units that end the token (`$5/month`, `$5/seat`) are treated as prices.
+POSITIONAL_RE = re.compile(r"(?<![\w\\$])\$[0-9]\b(?![.,]\d|/(?:mo|month|yr|year|seat)s?\b(?!/))")
 SKILL_DIR_RE = re.compile(r"\$\{CLAUDE_SKILL_DIR\}/([\w./-]+)")
 LINK_RE = re.compile(r"\]\((?!https?:|#|mailto:)([^)#\s]+)")
 SCRIPT_SUFFIXES = (".sh", ".bash", ".py", ".js", ".mjs", ".ts", ".rb")

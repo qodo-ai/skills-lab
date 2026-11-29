@@ -9,9 +9,8 @@ Checks:
     skill also loads in claude.ai, the Skills API and agents other than Claude
     Code: name and description are present and valid, name matches the folder,
     and no keys outside the spec are used.
-  - The body has no positional placeholders such as $1. Claude Code replaces
-    $N in a skill with the Nth argument, which breaks shell snippets like
-    awk '{print $2}' without any error. Put shell logic in scripts/ instead.
+  - (Placeholders such as $1 in a skill body are checked by skill-lint, which
+    CI also runs, so the rule lives in one place.)
   - Relative links and ${CLAUDE_SKILL_DIR}/... paths point at files that exist.
   - Files under scripts/ are executable.
   - Names avoid Anthropic's reserved words: skill names can't contain
@@ -34,9 +33,6 @@ SPEC_KEYS = {"name", "description", "license", "compatibility", "metadata", "all
 RESERVED_WORDS = ("claude", "anthropic")
 NAME_RE = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 # $1, $2 ... but not ${VAR}, $ARGUMENTS or prices like "$5/month" in prose.
-# Prices are the one common legitimate use: a money unit after a slash, decimals or thousands.
-# Anything else ($1/src, $2 alone) is a placeholder Claude Code will replace.
-POSITIONAL_RE = re.compile(r"(?<![\w\\$])\$[0-9]\b(?![.,]\d|/(?:mo|month|yr|year|user|seat|hour|hr|day|week|GB|TB|M|k|run|call|request)s?\b)")
 
 
 def yaml_fields(block: str) -> dict[str, str]:
@@ -107,9 +103,6 @@ def check_skill(skill_dir: Path, errors: list[str]) -> None:
     if extra:
         errors.append(f"{rel}/SKILL.md: keys outside the Agent Skills spec: {', '.join(extra)} (put them under metadata)")
 
-    for number, line in enumerate(body.splitlines(), start=len(skill_md.read_text().splitlines()) - len(body.splitlines()) + 1):
-        if POSITIONAL_RE.search(line):
-            errors.append(f"{rel}/SKILL.md:{number}: '$<digit>' is replaced by a skill argument; move this into a script")
 
     for target in re.findall(r"\]\((?!https?:|#|mailto:)([^)#\s]+)", body):
         if not (skill_dir / target).exists():
