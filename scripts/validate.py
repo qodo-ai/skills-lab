@@ -9,9 +9,8 @@ Checks:
     skill also loads in claude.ai, the Skills API and agents other than Claude
     Code: name and description are present and valid, name matches the folder,
     and no keys outside the spec are used.
-  - The body has no positional placeholders such as $1. Claude Code replaces
-    $N in a skill with the Nth argument, which breaks shell snippets like
-    awk '{print $2}' without any error. Put shell logic in scripts/ instead.
+  - (Placeholders such as $1 in a skill body are checked by skill-lint, which
+    CI also runs, so the rule lives in one place.)
   - Relative links and ${CLAUDE_SKILL_DIR}/... paths point at files that exist.
   - Files under scripts/ are executable.
   - Names avoid Anthropic's reserved words: skill names can't contain
@@ -34,7 +33,6 @@ SPEC_KEYS = {"name", "description", "license", "compatibility", "metadata", "all
 RESERVED_WORDS = ("claude", "anthropic")
 NAME_RE = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 # $1, $2 ... but not ${VAR}, $ARGUMENTS or prices like "$5/month" in prose.
-POSITIONAL_RE = re.compile(r"(?<![\w\\])\$[0-9]\b(?![./,]\d)")
 
 
 def yaml_fields(block: str) -> dict[str, str]:
@@ -56,7 +54,15 @@ def yaml_fields(block: str) -> dict[str, str]:
             joiner = "\n" if value[0] == "|" else " "
             fields[key] = joiner.join(body).strip()
         else:
-            fields[key] = value.strip("\"'")
+            # A plain scalar may continue on indented lines, or start on the next line
+            # (`description:` then the text). Nested maps (`metadata:` with `key: value` lines) stay as they are.
+            more = []
+            while i < len(lines) and lines[i][:1] in (" ", "\t") and lines[i].strip():
+                if not value and not more and re.match(r"^\s+[\w-]+:(\s|$)", lines[i]):
+                    break
+                more.append(lines[i].strip())
+                i += 1
+            fields[key] = " ".join([value, *more]).strip().strip("\"'")
     return fields
 
 
@@ -97,9 +103,6 @@ def check_skill(skill_dir: Path, errors: list[str]) -> None:
     if extra:
         errors.append(f"{rel}/SKILL.md: keys outside the Agent Skills spec: {', '.join(extra)} (put them under metadata)")
 
-    for number, line in enumerate(body.splitlines(), start=len(skill_md.read_text().splitlines()) - len(body.splitlines()) + 1):
-        if POSITIONAL_RE.search(line):
-            errors.append(f"{rel}/SKILL.md:{number}: '$<digit>' is replaced by a skill argument; move this into a script")
 
     for target in re.findall(r"\]\((?!https?:|#|mailto:)([^)#\s]+)", body):
         if not (skill_dir / target).exists():
