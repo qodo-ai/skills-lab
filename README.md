@@ -19,6 +19,14 @@ Native features keep replacing custom tooling. A skill that watched a pull reque
 
 Try: "what's new in Claude Code?", or "which of my skills does Claude do natively now?"
 
+### pr-landing
+
+| Skill | What it does |
+| --- | --- |
+| [collision-check](skills/collision-check/SKILL.md) | Finds the in-flight work your change will collide with: commits that landed on the base since you branched, and open PRs touching your files. Proves each collision with an in-memory `git merge-tree` test merge, then recommends rebase, talk to the author, sequence, split or leave it. Never touches your working tree. |
+
+Try: "will this conflict with anything in flight?"
+
 ## Install
 
 **Claude Code** (updates through the plugin marketplace):
