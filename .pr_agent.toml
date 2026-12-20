@@ -1,0 +1,7 @@
+# Automatic Qodo reviews are paused on this repo while it moves to the
+# Qodo for OSS reviewer. Delete this file to turn them back on.
+[github_app]
+handle_pr_actions = []
+pr_commands = []
+handle_push_trigger = false
+push_commands = []
